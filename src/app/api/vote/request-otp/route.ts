@@ -3,7 +3,10 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sha256Hex } from "@/lib/crypto/blind-signature";
 import { checkRateLimit, getClientIpKey } from "@/lib/crypto/rate-limit";
-import { sendOtpCodeEmail } from "@/lib/email/resend";
+import {
+  isEmailServiceConfigured,
+  sendOtpCodeEmail,
+} from "@/lib/email/resend";
 
 export async function POST(request: Request) {
   const rl = checkRateLimit(
@@ -158,8 +161,7 @@ export async function POST(request: Request) {
     }
 
     const devFallback =
-      !process.env.RESEND_API_KEY?.trim() &&
-      process.env.NODE_ENV !== "production";
+      !isEmailServiceConfigured() && process.env.NODE_ENV !== "production";
 
     return NextResponse.json({
       ok: true,

@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/auth/admin-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendVoteInvitationEmail } from "@/lib/email/resend";
+import {
+  isEmailServiceConfigured,
+  sendVoteInvitationEmail,
+} from "@/lib/email/resend";
 import { logAudit } from "@/services/audit";
 
 interface SendItem {
@@ -22,11 +25,11 @@ export async function POST(
 
   const { id: electionId } = await context.params;
 
-  if (!process.env.RESEND_API_KEY?.trim()) {
+  if (!isEmailServiceConfigured()) {
     return NextResponse.json(
       {
         error:
-          "Envoi d'email non configuré : ajoutez RESEND_API_KEY dans .env.local (compte gratuit sur resend.com) puis redémarrez le serveur.",
+          "Envoi d'email non configuré : ajoutez GMAIL_USER et GMAIL_APP_PASSWORD (ou RESEND_API_KEY) dans .env.local puis redémarrez le serveur.",
       },
       { status: 400 },
     );
