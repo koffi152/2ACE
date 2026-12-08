@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Award } from "lucide-react";
+import { ArrowLeft, Award, Scale, ShieldAlert } from "lucide-react";
 import { PublicHeader } from "@/components/shared/PublicHeader";
 import { PublicFooter } from "@/components/shared/PublicFooter";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
@@ -10,6 +10,7 @@ import { ScalePattern } from "@/components/ui/ScalePattern";
 import { ResultBar } from "@/components/ui/ResultBar";
 import { PrintPvButton } from "@/components/shared/ResultsCharts";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { analyserResultatsScrutin } from "@/services/resultats/tie-detection";
 import type { ResultatCandidat } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,7 @@ export default async function ResultatDetailPage({
   const { data: resultat } = await db
     .from("resultats")
     .select(
-      "*, election:elections!inner(id, titre, description, type_scrutin, date_ouverture, date_cloture, cloturee_at, publiee_at, statut)",
+      "*, election:elections!inner(id, titre, description, type_scrutin, date_ouverture, date_cloture, cloturee_at, publiee_at, statut, tour, election_parent_id)",
     )
     .eq("election_id", electionId)
     .eq("publie", true)
@@ -40,8 +41,40 @@ export default async function ResultatDetailPage({
     ? resultat.election[0]
     : resultat.election;
 
+  const tour = election?.tour ?? 1;
   const candidats = (resultat.details_candidats ?? []) as ResultatCandidat[];
-  const winner = candidats.length > 0 && candidats[0].voix > 0 ? candidats[0] : null;
+  const analyse = analyserResultatsScrutin(candidats, tour);
+  const statutResultat = resultat.statut_resultat ?? analyse.statut_resultat;
+  const isTieRound1 = statutResultat === "egalite_detectee";
+  const isPersistentTie = statutResultat === "egalite_persistante";
+  const isExceptionalDecision = statutResultat === "departage_exceptionnel";
+  const winner =
+    !isTieRound1 && !isPersistentTie && !isExceptionalDecision
+      ? analyse.vainqueur
+      : null;
+
+  // Si c'est un second tour, récupérer aussi les résultats du 1er tour pour distinction claire
+  let premierTourResultat: {
+    total_participants: number;
+    taux_participation: number;
+    details_candidats: ResultatCandidat[];
+  } | null = null;
+
+  if (tour === 2 && election?.election_parent_id) {
+    const { data: parentRes } = await db
+      .from("resultats")
+      .select("total_participants, taux_participation, details_candidats")
+      .eq("election_id", election.election_parent_id)
+      .maybeSingle();
+    if (parentRes) {
+      premierTourResultat = {
+        total_participants: parentRes.total_participants,
+        taux_participation: parentRes.taux_participation,
+        details_candidats: (parentRes.details_candidats ??
+          []) as ResultatCandidat[],
+      };
+    }
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F4F6F4] print:bg-white">
@@ -79,10 +112,70 @@ export default async function ResultatDetailPage({
                   </h1>
                 </div>
               </div>
-              <Badge variant="success">Résultats publiés</Badge>
+              <div className="flex items-center gap-2">
+                <Badge variant="gold">
+                  {tour === 2 ? "Second tour" : "Premier tour"}
+                </Badge>
+                <Badge variant="success">Résultats publiés</Badge>
+              </div>
             </div>
 
-            {/* Vainqueur mis en avant (vert profond + filet or) */}
+            {/* Cas 1 : Égalité détectée (Tour 1) */}
+            {isTieRound1 && (
+              <div className="rounded-[20px] border border-[#D5A84B] bg-[#F6EBCF]/55 p-6">
+                <div className="flex items-start gap-3.5">
+                  <Scale
+                    className="mt-0.5 h-6 w-6 shrink-0 text-[#0B2A1E]"
+                    strokeWidth={1.75}
+                  />
+                  <div className="space-y-1.5">
+                    <h2 className="text-lg font-bold text-[#0B2A1E]">
+                      Égalité détectée – Aucun vainqueur désigné
+                    </h2>
+                    <p className="text-sm leading-relaxed text-[#26332D]">
+                      Plusieurs candidats ont obtenu le même nombre de voix. Un
+                      second tour sera organisé afin de les départager.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Cas 2 : Égalité persistante (Tour 2) */}
+            {isPersistentTie && (
+              <div className="rounded-[20px] border border-[#A15C07]/40 bg-amber-50 p-6">
+                <div className="flex items-start gap-3.5">
+                  <ShieldAlert
+                    className="mt-0.5 h-6 w-6 shrink-0 text-[#A15C07]"
+                    strokeWidth={1.75}
+                  />
+                  <div className="space-y-1.5">
+                    <h2 className="text-lg font-bold text-[#123D2B]">
+                      Égalité persistante – Aucun vainqueur désigné
+                    </h2>
+                    <p className="text-sm leading-relaxed text-[#26332D]">
+                      Les candidats restent à égalité à l'issue du second tour.
+                      La procédure exceptionnelle prévue par les statuts de la
+                      2ACE s'applique.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Cas 3 : Décision exceptionnelle statutaire enregistrée */}
+            {isExceptionalDecision && resultat.decision_exceptionnelle && (
+              <div className="rounded-[20px] border border-[#145B42]/30 bg-[#EAF2ED] p-6 space-y-2">
+                <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#145B42]">
+                  Décision exceptionnelle statutaire (suite à égalité persistante)
+                </p>
+                <p className="text-sm leading-relaxed text-[#123D2B] whitespace-pre-line">
+                  {resultat.decision_exceptionnelle}
+                </p>
+              </div>
+            )}
+
+            {/* Cas 4 : Vainqueur unique proclamé */}
             {winner && (
               <div className="bg-lagune relative overflow-hidden rounded-[20px] border-t-2 border-t-[#D5A84B] p-6 text-white">
                 <ScalePattern tone="dark" />
@@ -90,7 +183,9 @@ export default async function ResultatDetailPage({
                   <div className="space-y-1">
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.14em] text-[#D5A84B]">
                       <Award className="h-4 w-4" strokeWidth={1.75} />
-                      En tête du scrutin
+                      {tour === 2
+                        ? "Vainqueur définitif (Second tour)"
+                        : "En tête du scrutin"}
                     </span>
                     <p className="text-2xl font-extrabold text-white">
                       {winner.nom} {winner.prenoms}
@@ -113,13 +208,14 @@ export default async function ResultatDetailPage({
             )}
 
             {/* Indicateurs de participation */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               {[
                 { label: "Électeurs autorisés", val: resultat.total_autorises },
                 { label: "Participants", val: resultat.total_participants },
                 { label: "Participation", val: `${resultat.taux_participation} %` },
                 { label: "Suffrages exprimés", val: resultat.suffrages_exprimes },
                 { label: "Bulletins blancs", val: resultat.bulletins_blancs },
+                { label: "Bulletins nuls", val: resultat.bulletins_nuls ?? 0 },
               ].map((s) => (
                 <div
                   key={s.label}
@@ -137,11 +233,13 @@ export default async function ResultatDetailPage({
           </CardContent>
         </Card>
 
-        {/* Classement complet en barres horizontales animées */}
+        {/* Classement complet du tour affiché */}
         <Card className="print:break-inside-avoid">
           <CardHeader className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-[#123D2B]">
-              Classement officiel par candidat
+              {tour === 2
+                ? "Résultats définitifs — Second tour"
+                : "Classement officiel par candidat"}
             </h2>
             {resultat.publie_at && (
               <span className="tabular-stat text-xs text-[#5B6B62]">
@@ -159,11 +257,38 @@ export default async function ResultatDetailPage({
                 poste={c.poste}
                 votes={c.voix}
                 percentage={c.pourcentage_exprimes}
-                isWinner={idx === 0 && c.voix > 0}
+                isWinner={Boolean(winner && winner.candidat_id === c.candidat_id)}
               />
             ))}
           </CardContent>
         </Card>
+
+        {/* Rappel distinct du premier tour si on consulte le second tour */}
+        {tour === 2 && premierTourResultat && (
+          <Card className="print:break-inside-avoid">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-[#123D2B]">
+                Rappel — Résultats du premier tour
+              </h2>
+              <span className="tabular-stat text-xs text-[#5B6B62]">
+                Participation : {premierTourResultat.taux_participation} % (
+                {premierTourResultat.total_participants} votants)
+              </span>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {premierTourResultat.details_candidats.map((c, idx) => (
+                <ResultBar
+                  key={c.candidat_id}
+                  rank={idx + 1}
+                  name={`${c.nom} ${c.prenoms}`}
+                  poste={c.poste}
+                  votes={c.voix}
+                  percentage={c.pourcentage_exprimes}
+                />
+              ))}
+            </CardContent>
+          </Card>
+        )}
       </main>
       <PublicFooter />
     </div>

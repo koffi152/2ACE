@@ -23,6 +23,8 @@ import {
   X,
   Upload,
   Mail,
+  Scale,
+  ArrowRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
@@ -79,6 +81,21 @@ export function ElectionDetailManager({
   const [credentials, setCredentials] = useState<CredentialEmis[]>([]);
   const [totalParticipations, setTotalParticipations] = useState(0);
   const [resultat, setResultat] = useState<ResultatElection | null>(null);
+  const [secondTour, setSecondTour] = useState<{
+    id: string;
+    titre: string;
+    statut: string;
+  } | null>(null);
+
+  // Modal second tour
+  const [secondTourOpen, setSecondTourOpen] = useState(false);
+  const [stDates, setStDates] = useState({
+    date_ouverture: "",
+    date_cloture: "",
+  });
+
+  // Formulaire décision exceptionnelle (égalité persistante au 2e tour)
+  const [decisionText, setDecisionText] = useState("");
 
   const [tab, setTab] = useState<"candidats" | "electeurs" | "resultats">(
     "candidats",
@@ -121,6 +138,10 @@ export function ElectionDetailManager({
       setCredentials(data.credentials || []);
       setTotalParticipations(data.total_participations || 0);
       setResultat(data.resultat || null);
+      setSecondTour(data.second_tour || null);
+      if (data.resultat?.decision_exceptionnelle) {
+        setDecisionText(data.resultat.decision_exceptionnelle);
+      }
     } catch (err) {
       setFeedback({
         type: "error",
@@ -378,6 +399,66 @@ export function ElectionDetailManager({
     }
   }
 
+  async function handleCreateSecondTour(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/elections/${electionId}/second-tour`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(stDates),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: data.error || "Impossible de créer le second tour.",
+        });
+      } else {
+        setSecondTourOpen(false);
+        setFeedback({
+          type: "success",
+          text: "Second tour créé avec les candidats à égalité et de nouvelles autorisations de vote.",
+        });
+        await load();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveDecision(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/admin/elections/${electionId}/decision-exceptionnelle`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision: decisionText }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: data.error || "Enregistrement impossible.",
+        });
+      } else {
+        setFeedback({
+          type: "success",
+          text: "Décision exceptionnelle statutaire enregistrée.",
+        });
+        await load();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleRunDepouillement() {
     setBusy(true);
     setFeedback(null);
@@ -497,6 +578,9 @@ export function ElectionDetailManager({
                     <span className="h-1.5 w-1.5 rounded-full bg-[#D5A84B]" />
                     {statutElectionLabel(election.statut)}
                   </span>
+                  <span className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#F6EBCF]">
+                    {(election.tour ?? 1) === 2 ? "Second tour" : "Premier tour"}
+                  </span>
                   <span className="text-xs font-medium text-white/70 capitalize">
                     {election.type_scrutin} · Max {election.max_choix}
                   </span>
@@ -525,15 +609,15 @@ export function ElectionDetailManager({
                 )}
                 {(election.statut === "preparation" ||
                   election.statut === "programmee") && (
-                  <Button
-                    variant="light"
-                    loading={busy}
-                    onClick={() => changeStatut("ouverte")}
-                  >
-                    <Play className="h-4 w-4" strokeWidth={1.75} />
-                    Ouvrir le scrutin
-                  </Button>
-                )}
+                    <Button
+                      variant="light"
+                      loading={busy}
+                      onClick={() => changeStatut("ouverte")}
+                    >
+                      <Play className="h-4 w-4" strokeWidth={1.75} />
+                      Ouvrir le scrutin
+                    </Button>
+                  )}
                 {election.statut === "ouverte" && (
                   <>
                     <Button
@@ -601,22 +685,20 @@ export function ElectionDetailManager({
                 return (
                   <li key={st.id} className="space-y-1.5">
                     <div
-                      className={`h-1 rounded-full ${
-                        active
-                          ? "bg-[#D5A84B]"
-                          : done
-                            ? "bg-[#1D7655]"
-                            : "bg-white/15"
-                      }`}
+                      className={`h-1 rounded-full ${active
+                        ? "bg-[#D5A84B]"
+                        : done
+                          ? "bg-[#1D7655]"
+                          : "bg-white/15"
+                        }`}
                     />
                     <span
-                      className={`block truncate text-[11px] font-semibold ${
-                        active
-                          ? "text-[#F6EBCF]"
-                          : done
-                            ? "text-white/80"
-                            : "text-white/45"
-                      }`}
+                      className={`block truncate text-[11px] font-semibold ${active
+                        ? "text-[#F6EBCF]"
+                        : done
+                          ? "text-white/80"
+                          : "text-white/45"
+                        }`}
                     >
                       {st.label}
                     </span>
@@ -679,11 +761,10 @@ export function ElectionDetailManager({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`cursor-pointer rounded-[10px] px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
-                tab === item.id
-                  ? "bg-[#123D2B] text-white"
-                  : "text-[#5B6B62] hover:bg-[#F4F6F4] hover:text-[#123D2B]"
-              }`}
+              className={`cursor-pointer rounded-[10px] px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${tab === item.id
+                ? "bg-[#123D2B] text-white"
+                : "text-[#5B6B62] hover:bg-[#F4F6F4] hover:text-[#123D2B]"
+                }`}
             >
               {item.label}
             </button>
@@ -694,9 +775,8 @@ export function ElectionDetailManager({
       {/* ONGLET POSTES & CANDIDATS */}
       {tab === "candidats" && (
         <div
-          className={`grid gap-6 print:hidden ${
-            canEditSetup ? "lg:grid-cols-3" : "lg:grid-cols-1"
-          }`}
+          className={`grid gap-6 print:hidden ${canEditSetup ? "lg:grid-cols-3" : "lg:grid-cols-1"
+            }`}
         >
           <div className={`space-y-6 ${canEditSetup ? "lg:col-span-2" : ""}`}>
             {/* Postes électoraux */}
@@ -838,13 +918,13 @@ export function ElectionDetailManager({
           </div>
 
           {canEditSetup && (
-          <Card>
-            <CardHeader>
-              <h2 className="text-sm font-semibold text-[#123D2B]">
-                {editingCand ? "Modifier le candidat" : "Nouveau candidat"}
-              </h2>
-            </CardHeader>
-            <CardContent>
+            <Card>
+              <CardHeader>
+                <h2 className="text-sm font-semibold text-[#123D2B]">
+                  {editingCand ? "Modifier le candidat" : "Nouveau candidat"}
+                </h2>
+              </CardHeader>
+              <CardContent>
                 <form onSubmit={handleSaveCandidat} className="space-y-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold">
@@ -996,8 +1076,8 @@ export function ElectionDetailManager({
                     </Button>
                   </div>
                 </form>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
           )}
         </div>
       )}
@@ -1225,7 +1305,79 @@ export function ElectionDetailManager({
                   </Button>
                 )}
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent className="space-y-5">
+                {/* Panneau dédié Gestion d'égalité — Tour 1 */}
+                {resultat.statut_resultat === "egalite_detectee" && (
+                  <div className="rounded-[16px] border border-[#D5A84B] bg-[#F6EBCF]/55 p-5 space-y-3">
+                    <div className="flex items-start gap-3">
+                      <Scale
+                        className="mt-0.5 h-5 w-5 shrink-0 text-[#0B2A1E]"
+                        strokeWidth={1.75}
+                      />
+                      <div className="space-y-1">
+                        <h3 className="text-sm font-bold text-[#0B2A1E]">
+                          Égalité détectée – Aucun vainqueur désigné
+                        </h3>
+                        <p className="text-xs leading-relaxed text-[#26332D]">
+                          Plusieurs candidats sont à égalité en première place.
+                          Préparez un second tour distinct avec uniquement les
+                          candidats concernés et de nouvelles autorisations de
+                          vote.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {secondTour ? (
+                        <Link href={`/admin/elections/${secondTour.id}`}>
+                          <Button>
+                            Accéder au second tour (
+                            {statutElectionLabel(secondTour.statut)})
+                            <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
+                          </Button>
+                        </Link>
+                      ) : (
+                        <Button onClick={() => setSecondTourOpen(true)}>
+                          Préparer le second tour
+                          <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Panneau dédié Égalité persistante — Tour 2 */}
+                {(resultat.statut_resultat === "egalite_persistante" ||
+                  resultat.statut_resultat === "departage_exceptionnel") && (
+                  <div className="rounded-[16px] border border-[#A15C07]/40 bg-amber-50 p-5 space-y-3">
+                    <h3 className="text-sm font-bold text-[#123D2B]">
+                      {resultat.statut_resultat === "departage_exceptionnel"
+                        ? "Décision exceptionnelle statutaire enregistrée"
+                        : "Égalité persistante au second tour – Aucun vainqueur automatique"}
+                    </h3>
+                    <p className="text-xs text-[#26332D]">
+                      Enregistrez la procédure exceptionnelle de départage prévue
+                      par les statuts de la 2ACE.
+                    </p>
+                    <form onSubmit={handleSaveDecision} className="space-y-3">
+                      <textarea
+                        rows={3}
+                        required
+                        value={decisionText}
+                        onChange={(e) => setDecisionText(e.target.value)}
+                        placeholder="Décrivez la décision statutaire officielle retenue par le bureau (min. 15 caractères)..."
+                        className="w-full rounded-[12px] border border-[rgba(18,61,43,0.16)] bg-white p-3 text-sm focus:border-[#145B42]"
+                      />
+                      <Button
+                        type="submit"
+                        loading={busy}
+                        disabled={decisionText.trim().length < 15}
+                      >
+                        Enregistrer la décision statutaire
+                      </Button>
+                    </form>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div className="rounded-xl bg-[#F4F6F4] p-3">
                     <p className="text-xs text-[#5C6B63]">Participation</p>
@@ -1282,6 +1434,56 @@ export function ElectionDetailManager({
           )}
         </div>
       )}
+
+      <Modal
+        open={secondTourOpen}
+        onClose={() => setSecondTourOpen(false)}
+        title="Préparer le second tour"
+        description="Seuls les candidats à égalité en première place seront qualifiés. De nouvelles autorisations de vote seront créées sans réutiliser les jetons du premier tour."
+      >
+        <form onSubmit={handleCreateSecondTour} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#123D2B]">
+                Date d'ouverture (optionnel)
+              </label>
+              <input
+                type="datetime-local"
+                value={stDates.date_ouverture}
+                onChange={(e) =>
+                  setStDates({ ...stDates, date_ouverture: e.target.value })
+                }
+                className="h-11 w-full rounded-[12px] border border-[rgba(18,61,43,0.16)] bg-[#F4F6F4] px-3 text-sm focus:border-[#145B42] focus:bg-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-[#123D2B]">
+                Date de clôture (optionnel)
+              </label>
+              <input
+                type="datetime-local"
+                value={stDates.date_cloture}
+                onChange={(e) =>
+                  setStDates({ ...stDates, date_cloture: e.target.value })
+                }
+                className="h-11 w-full rounded-[12px] border border-[rgba(18,61,43,0.16)] bg-[#F4F6F4] px-3 text-sm focus:border-[#145B42] focus:bg-white"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSecondTourOpen(false)}
+            >
+              Annuler
+            </Button>
+            <Button type="submit" loading={busy}>
+              Confirmer la création du second tour
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal
         open={extendOpen}

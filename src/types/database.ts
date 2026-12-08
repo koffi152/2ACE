@@ -52,6 +52,8 @@ export interface Election {
   cloturee_at: string | null;
   publiee_at: string | null;
   motif_reouverture: string | null;
+  election_parent_id?: string | null;
+  tour?: number;
 }
 
 export interface PosteElectoral {
@@ -112,6 +114,12 @@ export interface ResultatCandidat {
   pourcentage_bulletins: number;
 }
 
+export type StatutResultat =
+  | "proclame"
+  | "egalite_detectee"
+  | "egalite_persistante"
+  | "departage_exceptionnel";
+
 export interface ResultatElection {
   id: string;
   election_id: string;
@@ -121,12 +129,18 @@ export interface ResultatElection {
   total_bulletins: number;
   suffrages_exprimes: number;
   bulletins_blancs: number;
+  bulletins_nuls?: number;
   details_candidats: ResultatCandidat[];
   hash_integrite: string;
   calcule_par: string | null;
   calcule_at: string;
   publie: boolean;
   publie_at: string | null;
+  statut_resultat?: StatutResultat;
+  candidats_egalite_ids?: string[];
+  decision_exceptionnelle?: string | null;
+  decision_enregistree_par?: string | null;
+  decision_enregistree_at?: string | null;
 }
 
 export interface JournalAudit {

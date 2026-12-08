@@ -17,7 +17,7 @@ export async function GET(
   const { data: election, error } = await db
     .from("elections")
     .select(
-      "id, titre, description, statut, type_scrutin, max_choix, vote_blanc_autorise, date_ouverture, date_cloture, cle_publique_n, cle_publique_e, created_by, created_at, cloturee_at, publiee_at, motif_reouverture",
+      "id, titre, description, statut, type_scrutin, max_choix, vote_blanc_autorise, date_ouverture, date_cloture, cle_publique_n, cle_publique_e, created_by, created_at, cloturee_at, publiee_at, motif_reouverture, election_parent_id, tour",
     )
     .eq("id", id)
     .maybeSingle();
@@ -60,6 +60,12 @@ export async function GET(
       db.from("resultats").select("*").eq("election_id", id).maybeSingle(),
     ]);
 
+  const { data: secondTour } = await db
+    .from("elections")
+    .select("id, titre, statut, date_ouverture, date_cloture, tour")
+    .eq("election_parent_id", id)
+    .maybeSingle();
+
   return NextResponse.json({
     election,
     postes: postesRes.data ?? [],
@@ -68,6 +74,7 @@ export async function GET(
     credentials: credRes.data ?? [],
     total_participations: partRes.count ?? 0,
     resultat: resRes.data ?? null,
+    second_tour: secondTour ?? null,
   });
 }
 

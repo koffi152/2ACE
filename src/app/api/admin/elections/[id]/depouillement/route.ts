@@ -3,6 +3,7 @@ import { requireAdminApi } from "@/lib/auth/admin-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sha256Hex } from "@/lib/crypto/blind-signature";
 import { logAudit } from "@/services/audit";
+import { analyserResultatsScrutin } from "@/services/resultats/tie-detection";
 import type { ResultatCandidat } from "@/types/database";
 
 /**
@@ -22,7 +23,7 @@ export async function POST(
 
   const { data: election } = await db
     .from("elections")
-    .select("id, titre, statut")
+    .select("id, titre, statut, tour")
     .eq("id", electionId)
     .maybeSingle();
 
@@ -58,11 +59,11 @@ export async function POST(
         .order("nom", { ascending: true }),
       db
         .from("bulletins")
-        .select("id, est_blanc")
+        .select("id, est_blanc, est_nul")
         .eq("election_id", electionId),
       db
         .from("choix_bulletins")
-        .select("candidat_id")
+        .select("bulletin_id, candidat_id")
         .eq("election_id", electionId),
     ]);
 
@@ -74,12 +75,21 @@ export async function POST(
       : 0;
 
   const bulletins = bulletinsRes.data ?? [];
+  const choixList = choixRes.data ?? [];
+  const bulletinsAvecChoix = new Set(choixList.map((ch) => ch.bulletin_id));
+
   const totalBulletins = bulletins.length;
-  const bulletinsBlancs = bulletins.filter((b) => b.est_blanc).length;
-  const suffragesExprimes = totalBulletins - bulletinsBlancs;
+  const bulletinsBlancs = bulletins.filter((b) => b.est_blanc && !b.est_nul).length;
+  const bulletinsNuls = bulletins.filter(
+    (b) => b.est_nul || (!b.est_blanc && !bulletinsAvecChoix.has(b.id)),
+  ).length;
+  const suffragesExprimes = Math.max(
+    0,
+    totalBulletins - bulletinsBlancs - bulletinsNuls,
+  );
 
   const voixParCandidat = new Map<string, number>();
-  for (const ch of choixRes.data ?? []) {
+  for (const ch of choixList) {
     voixParCandidat.set(
       ch.candidat_id,
       (voixParCandidat.get(ch.candidat_id) ?? 0) + 1,
@@ -107,13 +117,19 @@ export async function POST(
     })
     .sort((a, b) => b.voix - a.voix);
 
+  const analyse = analyserResultatsScrutin(detailsCandidats, election.tour ?? 1);
+
   const canonicalPayload = JSON.stringify({
     election_id: electionId,
+    tour: election.tour ?? 1,
     total_autorises: totalAutorises,
     total_participants: totalParticipants,
     total_bulletins: totalBulletins,
     suffrages_exprimes: suffragesExprimes,
     bulletins_blancs: bulletinsBlancs,
+    bulletins_nuls: bulletinsNuls,
+    statut_resultat: analyse.statut_resultat,
+    candidats_egalite_ids: analyse.candidats_egalite_ids,
     details_candidats: detailsCandidats,
   });
 
@@ -130,7 +146,10 @@ export async function POST(
         total_bulletins: totalBulletins,
         suffrages_exprimes: suffragesExprimes,
         bulletins_blancs: bulletinsBlancs,
+        bulletins_nuls: bulletinsNuls,
         details_candidats: detailsCandidats,
+        statut_resultat: analyse.statut_resultat,
+        candidats_egalite_ids: analyse.candidats_egalite_ids,
         hash_integrite: hashIntegrite,
         calcule_par: auth.admin.id,
         calcule_at: new Date().toISOString(),
