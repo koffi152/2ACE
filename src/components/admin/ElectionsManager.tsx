@@ -233,7 +233,12 @@ export function ElectionsManager() {
             const canEdit = ["brouillon", "preparation", "programmee"].includes(
               el.statut,
             );
-            const canDelete = ["brouillon", "annulee"].includes(el.statut);
+            const canDelete = [
+              "brouillon",
+              "cloturee",
+              "publiee",
+              "annulee",
+            ].includes(el.statut);
             const isOpen = el.statut === "ouverte";
 
             return (

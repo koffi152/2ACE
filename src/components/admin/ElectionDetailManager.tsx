@@ -104,6 +104,10 @@ export function ElectionDetailManager({
   const [reopenOpen, setReopenOpen] = useState(false);
   const [motifReouverture, setMotifReouverture] = useState("");
 
+  // Modal prolongation de la date de clôture
+  const [extendOpen, setExtendOpen] = useState(false);
+  const [newCloture, setNewCloture] = useState("");
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -344,6 +348,36 @@ export function ElectionDetailManager({
     setBusy(false);
   }
 
+  async function handleExtendCloture(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newCloture) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/elections/${electionId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date_cloture: newCloture }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedback({
+          type: "error",
+          text: data.error || "Prolongation impossible.",
+        });
+      } else {
+        setExtendOpen(false);
+        setFeedback({
+          type: "success",
+          text: "Date de clôture prolongée avec succès.",
+        });
+        await load();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleRunDepouillement() {
     setBusy(true);
     setFeedback(null);
@@ -501,14 +535,25 @@ export function ElectionDetailManager({
                   </Button>
                 )}
                 {election.statut === "ouverte" && (
-                  <Button
-                    variant="danger"
-                    loading={busy}
-                    onClick={() => changeStatut("cloturee")}
-                  >
-                    <Lock className="h-4 w-4" strokeWidth={1.75} />
-                    Clôturer
-                  </Button>
+                  <>
+                    <Button
+                      variant="darkOutline"
+                      onClick={() => {
+                        setNewCloture("");
+                        setExtendOpen(true);
+                      }}
+                    >
+                      Prolonger la fin
+                    </Button>
+                    <Button
+                      variant="danger"
+                      loading={busy}
+                      onClick={() => changeStatut("cloturee")}
+                    >
+                      <Lock className="h-4 w-4" strokeWidth={1.75} />
+                      Clôturer
+                    </Button>
+                  </>
                 )}
                 {election.statut === "cloturee" && (
                   <>
@@ -1237,6 +1282,40 @@ export function ElectionDetailManager({
           )}
         </div>
       )}
+
+      <Modal
+        open={extendOpen}
+        onClose={() => setExtendOpen(false)}
+        title="Prolonger la date de clôture"
+        description="Les droits de vote encore actifs seront automatiquement prolongés jusqu'à cette nouvelle date."
+      >
+        <form onSubmit={handleExtendCloture} className="space-y-4">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[#123D2B]">
+              Nouvelle date et heure de fin *
+            </label>
+            <input
+              type="datetime-local"
+              required
+              value={newCloture}
+              onChange={(e) => setNewCloture(e.target.value)}
+              className="h-11 w-full rounded-[12px] border border-[rgba(18,61,43,0.16)] bg-[#F4F6F4] px-3 text-sm focus:border-[#145B42] focus:bg-white"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setExtendOpen(false)}
+            >
+              Annuler
+            </Button>
+            <Button type="submit" loading={busy} disabled={!newCloture}>
+              Prolonger
+            </Button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal
         open={reopenOpen}

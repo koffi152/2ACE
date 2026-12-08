@@ -123,21 +123,8 @@ export async function DELETE(
   const { id } = await context.params;
   const db = createAdminClient();
 
-  const { count: participationsCount } = await db
-    .from("participations")
-    .select("id", { count: "exact", head: true })
-    .eq("membre_id", id);
-
-  if ((participationsCount ?? 0) > 0) {
-    return NextResponse.json(
-      {
-        error:
-          "Ce membre a déjà participé à un scrutin : désactivez-le plutôt que de le supprimer.",
-      },
-      { status: 400 },
-    );
-  }
-
+  // Les bulletins anonymes n'ont aucun lien avec membres : la suppression du membre
+  // supprime uniquement sa fiche et ses participations/autorisations en cascade.
   const { error } = await db.from("membres").delete().eq("id", id);
   if (error) {
     return NextResponse.json(

@@ -83,7 +83,7 @@ export async function PATCH(
 
   const { data: existing } = await db
     .from("elections")
-    .select("statut")
+    .select("statut, date_ouverture, date_cloture")
     .eq("id", id)
     .maybeSingle();
 
@@ -91,15 +91,81 @@ export async function PATCH(
     return NextResponse.json({ error: "Élection introuvable." }, { status: 404 });
   }
 
-  if (!["brouillon", "preparation", "programmee"].includes(existing.statut)) {
-    return NextResponse.json(
-      { error: "Une élection ouverte ou clôturée ne peut plus être modifiée." },
-      { status: 400 },
-    );
-  }
-
   try {
     const body = await request.json();
+
+    // Cas 1 : Prolongation de la date de fin d'une élection ouverte
+    if (existing.statut === "ouverte") {
+      const rawCloture =
+        typeof body.date_cloture === "string" ? body.date_cloture.trim() : "";
+      if (!rawCloture) {
+        return NextResponse.json(
+          { error: "Veuillez indiquer une nouvelle date de clôture." },
+          { status: 400 },
+        );
+      }
+      const newCloture = new Date(rawCloture);
+      if (Number.isNaN(newCloture.getTime()) || newCloture <= new Date()) {
+        return NextResponse.json(
+          { error: "La nouvelle date de clôture doit être dans le futur." },
+          { status: 400 },
+        );
+      }
+      if (
+        existing.date_ouverture &&
+        newCloture <= new Date(existing.date_ouverture)
+      ) {
+        return NextResponse.json(
+          { error: "La date de clôture doit être postérieure à l'ouverture." },
+          { status: 400 },
+        );
+      }
+
+      const isoCloture = newCloture.toISOString();
+      const { data: updated, error } = await db
+        .from("elections")
+        .update({ date_cloture: isoCloture })
+        .eq("id", id)
+        .select("id, titre, statut, date_ouverture, date_cloture")
+        .single();
+
+      if (error || !updated) {
+        return NextResponse.json(
+          { error: "Impossible de prolonger la date de clôture." },
+          { status: 500 },
+        );
+      }
+
+      // Mettre aussi à jour l'expiration des droits encore actifs
+      await db
+        .from("credentials_emis")
+        .update({ expire_at: isoCloture })
+        .eq("election_id", id)
+        .eq("statut", "actif");
+
+      await logAudit({
+        acteurId: auth.admin.id,
+        acteurEmail: auth.admin.email,
+        action: "PROLONGATION_DATE_CLOTURE",
+        entite: "elections",
+        entiteId: id,
+        details: {
+          ancienne_date: existing.date_cloture,
+          nouvelle_date: isoCloture,
+        },
+      });
+
+      return NextResponse.json({ election: updated });
+    }
+
+    // Cas 2 : Modification complète en brouillon / préparation
+    if (!["brouillon", "preparation", "programmee"].includes(existing.statut)) {
+      return NextResponse.json(
+        { error: "Une élection clôturée ou publiée ne peut plus être modifiée." },
+        { status: 400 },
+      );
+    }
+
     const parsed = validateElectionPayload(body);
     if (parsed.error || !parsed.data) {
       return NextResponse.json(
@@ -158,22 +224,39 @@ export async function DELETE(
     return NextResponse.json({ error: "Élection introuvable." }, { status: 404 });
   }
 
-  if (!["brouillon", "annulee"].includes(existing.statut)) {
+  if (
+    !["brouillon", "cloturee", "publiee", "annulee"].includes(existing.statut)
+  ) {
     return NextResponse.json(
       {
         error:
-          "Seule une élection en brouillon ou annulée peut être supprimée.",
+          "Clôturez d'abord cette élection avant de pouvoir la supprimer.",
       },
       { status: 400 },
     );
   }
 
-  const { error } = await db.from("elections").delete().eq("id", id);
-  if (error) {
-    return NextResponse.json(
-      { error: "Impossible de supprimer cette élection." },
-      { status: 500 },
-    );
+  // Utilise la fonction SQL sécurisée (migration 0005) pour nettoyer proprement les élections terminées avec bulletins
+  const { error: rpcError } = await db.rpc("supprimer_election_terminee", {
+    p_election_id: id,
+  });
+
+  if (rpcError) {
+    // Repli direct si la migration 0005 n'a pas encore été exécutée (fonctionne s'il n'y a pas de bulletins)
+    const { error: directErr } = await db
+      .from("elections")
+      .delete()
+      .eq("id", id);
+
+    if (directErr) {
+      return NextResponse.json(
+        {
+          error:
+            "Exécutez la migration 0005_admin_delete_finished_election.sql dans Supabase SQL Editor pour supprimer une élection contenant des bulletins.",
+        },
+        { status: 500 },
+      );
+    }
   }
 
   await logAudit({
@@ -182,7 +265,7 @@ export async function DELETE(
     action: "SUPPRESSION_ELECTION",
     entite: "elections",
     entiteId: id,
-    details: { titre: existing.titre },
+    details: { titre: existing.titre, statut: existing.statut },
   });
 
   return NextResponse.json({ ok: true });
