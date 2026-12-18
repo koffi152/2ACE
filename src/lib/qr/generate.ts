@@ -13,9 +13,12 @@ export async function generateQrDataUrl(url: string): Promise<string> {
 }
 
 export function buildVoteUrl(token: string, origin?: string): string {
-  const base =
-    origin ||
-    process.env.NEXT_PUBLIC_APP_URL ||
-    "http://localhost:3000";
+  const configuredUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const isLocalOrigin = Boolean(
+    origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin),
+  );
+  const base = isLocalOrigin
+    ? origin!
+    : configuredUrl || origin || "http://localhost:3000";
   return `${base.replace(/\/+$/, "")}/vote/${encodeURIComponent(token)}`;
 }
