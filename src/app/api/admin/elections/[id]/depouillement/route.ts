@@ -74,6 +74,17 @@ export async function POST(
       ? Number(((totalParticipants / totalAutorises) * 100).toFixed(2))
       : 0;
 
+  if (bulletinsRes.error || choixRes.error || candidatsRes.error) {
+    console.error(
+      "[depouillement] lecture:",
+      bulletinsRes.error?.message ?? choixRes.error?.message ?? candidatsRes.error?.message,
+    );
+    return NextResponse.json(
+      { error: "Impossible de lire les bulletins pour le dépouillement." },
+      { status: 500 },
+    );
+  }
+
   const bulletins = bulletinsRes.data ?? [];
   const choixList = choixRes.data ?? [];
   const bulletinsAvecChoix = new Set(choixList.map((ch) => ch.bulletin_id));
@@ -161,6 +172,7 @@ export async function POST(
     .single();
 
   if (error || !saved) {
+    console.error("[depouillement] upsert resultats:", error?.message);
     return NextResponse.json(
       { error: "Erreur lors de l'enregistrement du dépouillement." },
       { status: 500 },
