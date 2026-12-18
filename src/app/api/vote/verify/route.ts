@@ -91,12 +91,6 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
-    if (election.date_ouverture && new Date(election.date_ouverture) > now) {
-      return NextResponse.json(
-        { error: "La période de vote n'a pas encore commencé." },
-        { status: 403 },
-      );
-    }
     if (election.date_cloture && new Date(election.date_cloture) < now) {
       return NextResponse.json(
         { error: "La date limite de vote est dépassée." },

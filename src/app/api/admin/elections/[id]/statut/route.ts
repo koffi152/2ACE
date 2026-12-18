@@ -26,7 +26,7 @@ export async function POST(
     const db = createAdminClient();
     const { data: election } = await db
       .from("elections")
-      .select("id, statut, cle_publique_n, cle_privee_chiffree")
+      .select("id, statut, date_ouverture, cle_publique_n, cle_privee_chiffree")
       .eq("id", id)
       .maybeSingle();
 
@@ -134,6 +134,13 @@ export async function POST(
       updatePayload.cle_privee_chiffree = keys.dEncrypted;
     }
 
+    if (
+      nouveauStatut === "ouverte" &&
+      election.date_ouverture &&
+      new Date(election.date_ouverture) > new Date()
+    ) {
+      updatePayload.date_ouverture = new Date().toISOString();
+    }
     if (nouveauStatut === "cloturee") {
       updatePayload.cloturee_at = new Date().toISOString();
     }
