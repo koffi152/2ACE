@@ -11,7 +11,6 @@ import {
   CartesianGrid,
 } from "recharts";
 import { Printer } from "lucide-react";
-import { Button } from "@/components/ui/Button";
 import type { ResultatCandidat } from "@/types/database";
 
 export function ResultsBarChart({
@@ -54,13 +53,13 @@ export function ResultsBarChart({
 
 export function PrintPvButton() {
   return (
-    <Button
-      variant="outline"
+    <button
+      type="button"
       onClick={() => window.print()}
-      className="print:hidden"
+      className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-[#145B42] underline-offset-4 hover:underline print:hidden"
     >
-      <Printer className="h-4 w-4" />
-      Exporter le Procès-Verbal (PDF)
-    </Button>
+      <Printer className="h-4 w-4" strokeWidth={1.75} />
+      Imprimer le procès-verbal
+    </button>
   );
 }
