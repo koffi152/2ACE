@@ -324,7 +324,14 @@ export function ElectionDetailManager({
       if (!res.ok) {
         setFeedback({ type: "error", text: data.error || "Émission impossible." });
       } else {
-        setEmittedQrs((prev) => [...(data.emitted || []), ...prev]);
+        setEmittedQrs((prev) => {
+        const incoming: EmittedQrItem[] = data.emitted || [];
+        const incomingAuthIds = new Set(incoming.map((x) => x.autorisation_id));
+        return [
+          ...incoming,
+          ...prev.filter((x) => !incomingAuthIds.has(x.autorisation_id)),
+        ];
+      });
         setFeedback({
           type: "success",
           text: `${data.emitted?.length ?? 0} QR Code(s) généré(s). Exportez le PDF avant de quitter la page.`,
@@ -358,7 +365,10 @@ export function ElectionDetailManager({
       setFeedback({ type: "error", text: data.error || "Révocation impossible." });
     } else {
       if (data.replacement) {
-        setEmittedQrs((prev) => [data.replacement, ...prev]);
+        setEmittedQrs((prev) => [
+        data.replacement,
+        ...prev.filter((x) => x.credential_id !== credId),
+      ]);
       }
       setFeedback({
         type: "success",
