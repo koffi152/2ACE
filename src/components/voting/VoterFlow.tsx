@@ -3,25 +3,14 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import {
-  ShieldCheck,
-  AlertTriangle,
-  LockKeyhole,
-  ArrowRight,
-  ArrowLeft,
-  Check,
-  User,
-  ChevronDown,
-} from "lucide-react";
+import { ArrowLeft, Check, User, ChevronDown, AlertCircle } from "lucide-react";
 import {
   prepareBlindedBallot,
   unblindSignature,
 } from "@/lib/crypto/blind-client";
 import { Button } from "@/components/ui/Button";
-import { Card, CardContent } from "@/components/ui/Card";
 import { Alert } from "@/components/ui/Alert";
-import { Skeleton } from "@/components/ui/Skeleton";
-import { ConfirmationSeal, EASE_OUT } from "@/components/ui/MotionPrimitives";
+import { EASE_OUT } from "@/components/ui/MotionPrimitives";
 
 interface VoterElection {
   id: string;
@@ -42,6 +31,50 @@ interface VoterCandidat {
   poste: string | null;
   photo_url?: string | null;
   presentation: string | null;
+}
+
+function formatCloture(iso: string): string {
+  const d = new Date(iso);
+  const jour = d.toLocaleDateString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+  const heure = d
+    .toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+    .replace(":", " h ");
+  return `${jour} à ${heure}`;
+}
+
+const stepMotion = {
+  initial: { opacity: 0, y: 10 },
+  animate: { opacity: 1, y: 0 },
+  exit: { opacity: 0, y: -8 },
+  transition: { duration: 0.28, ease: EASE_OUT },
+};
+
+function RadioMark({ checked, square }: { checked: boolean; square: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center border-2 transition-colors duration-150 ${
+        square ? "rounded-[5px]" : "rounded-full"
+      } ${checked ? "border-[#145B42] bg-[#145B42] text-white" : "border-[#B5C1BA] bg-white"}`}
+    >
+      <AnimatePresence>
+        {checked && (
+          <motion.span
+            initial={{ scale: 0.4, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.4, opacity: 0 }}
+            transition={{ duration: 0.15 }}
+          >
+            <Check className="h-3.5 w-3.5" strokeWidth={3} />
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </span>
+  );
 }
 
 type Step = "loading" | "error" | "select" | "review" | "submitting" | "done";
@@ -177,330 +210,288 @@ export function VoterFlow({ token }: { token: string }) {
 
   if (step === "loading") {
     return (
-      <Card>
-        <CardContent className="space-y-4 p-6">
-          <Skeleton className="h-5 w-40" />
-          <Skeleton className="h-8 w-2/3" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-24 w-full" />
-        </CardContent>
-      </Card>
+      <div className="space-y-4" aria-busy="true">
+        <div className="h-8 w-2/3 animate-pulse rounded bg-[#EEF2EF]" />
+        <div className="h-4 w-1/3 animate-pulse rounded bg-[#EEF2EF]" />
+        <div className="mt-8 h-20 w-full animate-pulse rounded bg-[#F4F6F4]" />
+        <div className="h-20 w-full animate-pulse rounded bg-[#F4F6F4]" />
+      </div>
     );
   }
 
   if (step === "error") {
     return (
-      <Card>
-        <CardContent
-          role="alert"
-          aria-live="polite"
-          className="space-y-5 p-8 text-center"
+      <motion.div {...stepMotion} role="alert" aria-live="polite" className="max-w-md">
+        <AlertCircle className="h-7 w-7 text-[#A15C07]" strokeWidth={1.75} />
+        <h1 className="mt-4 text-2xl font-bold text-[#123D2B]">
+          Ce lien ne permet pas de voter
+        </h1>
+        <p className="mt-2 text-[15px] leading-relaxed text-[#4A5A52]">{errorMsg}</p>
+        <Link
+          href="/vote"
+          className="mt-6 inline-flex items-center gap-1.5 text-sm font-semibold text-[#145B42] underline-offset-4 hover:underline"
         >
-          <AlertTriangle
-            className="mx-auto h-7 w-7 text-[#A15C07]"
-            strokeWidth={1.75}
-          />
-          <div>
-            <h1 className="text-xl font-bold text-[#123D2B]">Accès refusé</h1>
-            <p className="mt-1.5 text-sm text-[#5B6B62]">{errorMsg}</p>
-          </div>
-          <div className="flex justify-center gap-3">
-            <Link href="/resultats">
-              <Button variant="outline">Résultats</Button>
-            </Link>
-            <Link href="/">
-              <Button>Accueil</Button>
-            </Link>
-          </div>
-        </CardContent>
-      </Card>
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+          Accéder au vote avec mon email
+        </Link>
+      </motion.div>
     );
   }
 
   if (step === "done" && election) {
     return (
-      <Card className="border-[rgba(20,91,66,0.25)]">
-        <CardContent
-          aria-live="polite"
-          className="space-y-6 p-8 text-center"
+      <motion.div {...stepMotion} aria-live="polite" className="max-w-md">
+        <motion.span
+          initial={{ scale: 0.6, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ duration: 0.4, ease: EASE_OUT, delay: 0.05 }}
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-[#145B42] text-white"
         >
-          <ConfirmationSeal />
-          <div>
-            <h1 className="text-2xl font-bold text-[#123D2B]">
-              Votre vote a été enregistré
-            </h1>
-            <p className="mt-1.5 text-sm font-medium text-[#5B6B62]">
-              {election.titre}
-            </p>
-            {receiptTime && (
-              <p className="tabular-stat mt-2 text-xs text-[#5B6B62]">
-                {new Date(receiptTime).toLocaleString("fr-FR")} · Bulletin
-                anonyme scellé
-              </p>
-            )}
-          </div>
-          <div className="flex flex-wrap justify-center gap-3 pt-1">
-            <Link href="/resultats">
-              <Button variant="outline">Résultats</Button>
-            </Link>
-            <Link href="/">
-              <Button>Retour à l'accueil</Button>
-            </Link>
-          </div>
-        </CardContent>
-      </Card>
+          <Check className="h-6 w-6" strokeWidth={2.5} />
+        </motion.span>
+        <h1 className="mt-5 text-2xl font-bold text-[#123D2B] sm:text-3xl">
+          Merci, votre vote est enregistré
+        </h1>
+        <p className="mt-2 text-[15px] leading-relaxed text-[#4A5A52]">
+          {election.titre}
+          {receiptTime && (
+            <>
+              {" · "}
+              {new Date(receiptTime).toLocaleString("fr-FR", {
+                day: "numeric",
+                month: "long",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </>
+          )}
+        </p>
+        <p className="mt-4 text-[15px] leading-relaxed text-[#4A5A52]">
+          Les résultats seront publiés après la clôture du vote.
+        </p>
+        <Link
+          href="/resultats"
+          className="mt-6 inline-flex text-sm font-semibold text-[#145B42] underline-offset-4 hover:underline"
+        >
+          Voir les résultats publiés
+        </Link>
+      </motion.div>
     );
   }
 
   if (!election) return null;
 
+  const multiple = election.max_choix > 1;
   const selectedCandidats = candidats.filter((c) => selectedIds.includes(c.id));
   const canProceed = estBlanc || selectedIds.length >= 1;
-  const hasSelection = estBlanc || selectedIds.length > 0;
-  const progressWidth = step === "select" ? "66%" : "92%";
+
+  const consigne = multiple
+    ? `Choisissez jusqu'à ${election.max_choix} candidats.`
+    : "Choisissez un candidat.";
 
   return (
-    <div className="space-y-5 pb-24 sm:pb-6">
-      {/* En-tête sobre + barre de progression fine */}
-      <Card>
-        <CardContent className="space-y-3 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-[#145B42]">
-              <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
-              Vote anonyme · Signature aveugle RSA-2048
-            </span>
-            <span className="tabular-stat font-semibold text-[#5B6B62]">
-              Étape {step === "select" ? "2" : "3"} / 4
-            </span>
-          </div>
-          <h1 className="text-xl font-bold text-[#123D2B] sm:text-2xl">
+    <AnimatePresence mode="wait">
+      {step === "select" && (
+        <motion.div key="select" {...stepMotion}>
+          <h1 className="text-2xl font-bold leading-tight text-[#123D2B] sm:text-3xl">
             {election.titre}
           </h1>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#EAF2ED]">
-            <motion.div
-              className="h-full rounded-full bg-[#145B42]"
-              initial={false}
-              animate={{ width: progressWidth }}
-              transition={{ duration: 0.32, ease: EASE_OUT }}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      <AnimatePresence mode="wait">
-        {step === "select" && (
-          <motion.div
-            key="step-select"
-            initial={{ opacity: 0, x: 24 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -16 }}
-            transition={{ duration: 0.32, ease: EASE_OUT }}
-            className="space-y-3"
-          >
-            <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#5B6B62]">
-              {election.max_choix === 1
-                ? "Sélectionnez un candidat"
-                : `Sélectionnez jusqu'à ${election.max_choix} candidats`}
+          <p className="mt-2 text-[15px] text-[#4A5A52]">
+            {consigne}
+            {election.date_cloture &&
+              ` Vote ouvert jusqu'au ${formatCloture(election.date_cloture)}.`}
+          </p>
+          {election.description && (
+            <p className="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-[#4A5A52]">
+              {election.description}
             </p>
+          )}
 
-            <div className="grid gap-3">
+          <fieldset className="mt-8">
+            <legend className="sr-only">{consigne}</legend>
+            <ul className="divide-y divide-[#E3E9E5] border-y border-[#E3E9E5]">
               {candidats.map((c) => {
                 const checked = selectedIds.includes(c.id);
                 const expanded = expandedId === c.id;
+                const limitReached =
+                  multiple && !checked && selectedIds.length >= election.max_choix;
                 return (
-                  <div
+                  <li
                     key={c.id}
-                    className={`rounded-[20px] border transition-all duration-200 ${
-                      checked
-                        ? "border-2 border-[#145B42] bg-[#EAF2ED]/75"
-                        : hasSelection
-                          ? "border-[rgba(18,61,43,0.10)] bg-white opacity-80 hover:opacity-100"
-                          : "border-[rgba(18,61,43,0.12)] bg-white hover:border-[#145B42]/50"
-                    }`}
+                    className={`transition-colors duration-150 ${checked ? "bg-[#EAF2ED]" : ""}`}
                   >
                     <button
                       type="button"
+                      role={multiple ? "checkbox" : "radio"}
+                      aria-checked={checked}
+                      disabled={limitReached}
                       onClick={() => toggleCandidat(c.id)}
-                      className="flex w-full cursor-pointer items-center justify-between gap-3 p-4 text-left"
+                      className="flex w-full cursor-pointer items-center gap-4 px-3 py-4 text-left disabled:cursor-not-allowed disabled:opacity-50 sm:px-4"
                     >
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        {c.photo_url ? (
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img
-                            src={c.photo_url}
-                            alt={`${c.nom} ${c.prenoms}`}
-                            className="h-14 w-14 shrink-0 rounded-[12px] border border-[rgba(18,61,43,0.12)] object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[12px] bg-[#F4F6F4] text-[#5B6B62]">
-                            <User className="h-5 w-5" strokeWidth={1.75} />
-                          </div>
+                      <RadioMark checked={checked} square={multiple} />
+                      {c.photo_url ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={c.photo_url}
+                          alt=""
+                          className="h-14 w-14 shrink-0 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#F1F4F2] text-[#8A978F]">
+                          <User className="h-6 w-6" strokeWidth={1.5} />
+                        </span>
+                      )}
+                      <span className="min-w-0">
+                        <span className="block text-base font-semibold text-[#123D2B] sm:text-[17px]">
+                          {c.nom} {c.prenoms}
+                        </span>
+                        {c.poste && (
+                          <span className="mt-0.5 block text-sm text-[#5B6B62]">
+                            {c.poste}
+                          </span>
                         )}
-                        <div className="min-w-0">
-                          <p className="text-base font-bold text-[#123D2B]">
-                            {c.nom} {c.prenoms}
-                          </p>
-                          {c.poste && (
-                            <p className="text-xs font-semibold text-[#145B42]">
-                              {c.poste}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      <span
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-all ${
-                          checked
-                            ? "border-[#145B42] bg-[#145B42] text-white"
-                            : "border-[rgba(18,61,43,0.25)] bg-white"
-                        }`}
-                      >
-                        {checked && <Check className="h-3.5 w-3.5" strokeWidth={2.5} />}
                       </span>
                     </button>
 
                     {c.presentation && (
-                      <div className="border-t border-[rgba(18,61,43,0.08)] px-4 py-2">
+                      <div className="pb-3 pl-[86px] pr-4 sm:pl-[90px]">
                         <button
                           type="button"
-                          onClick={() =>
-                            setExpandedId(expanded ? null : c.id)
-                          }
-                          className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[#145B42]"
+                          onClick={() => setExpandedId(expanded ? null : c.id)}
                           aria-expanded={expanded}
+                          className="inline-flex cursor-pointer items-center gap-1 text-[13px] font-medium text-[#145B42]"
                         >
-                          <span>{expanded ? "Masquer la présentation" : "Voir la présentation"}</span>
+                          {expanded ? "Masquer" : "Lire la présentation"}
                           <ChevronDown
-                            className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                              expanded ? "rotate-180" : ""
-                            }`}
+                            className={`h-3.5 w-3.5 transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
                             strokeWidth={1.75}
                           />
                         </button>
-                        {expanded && (
-                          <p className="mt-2 pb-1 text-sm leading-relaxed text-[#5B6B62] whitespace-pre-line">
-                            {c.presentation}
-                          </p>
-                        )}
+                        <AnimatePresence initial={false}>
+                          {expanded && (
+                            <motion.p
+                              initial={{ opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: "auto" }}
+                              exit={{ opacity: 0, height: 0 }}
+                              transition={{ duration: 0.22, ease: EASE_OUT }}
+                              className="overflow-hidden whitespace-pre-line pt-2 text-sm leading-relaxed text-[#4A5A52]"
+                            >
+                              {c.presentation}
+                            </motion.p>
+                          )}
+                        </AnimatePresence>
                       </div>
                     )}
-                  </div>
+                  </li>
                 );
               })}
 
               {election.vote_blanc_autorise && (
-                <button
-                  type="button"
-                  onClick={selectVoteBlanc}
-                  className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-[20px] border border-dashed p-4 text-left transition-all ${
-                    estBlanc
-                      ? "border-2 border-[#145B42] bg-[#EAF2ED]/75"
-                      : "border-[rgba(18,61,43,0.22)] bg-white/80 hover:border-[#145B42]"
-                  }`}
-                >
-                  <span className="text-sm font-bold text-[#123D2B]">
-                    Bulletin blanc
-                  </span>
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
-                      estBlanc
-                        ? "border-[#145B42] bg-[#145B42] text-white"
-                        : "border-[rgba(18,61,43,0.25)] bg-white"
-                    }`}
+                <li className={`transition-colors duration-150 ${estBlanc ? "bg-[#EAF2ED]" : ""}`}>
+                  <button
+                    type="button"
+                    role={multiple ? "checkbox" : "radio"}
+                    aria-checked={estBlanc}
+                    onClick={selectVoteBlanc}
+                    className="flex w-full cursor-pointer items-center gap-4 px-3 py-4 text-left sm:px-4"
                   >
-                    {estBlanc && <Check className="h-3.5 w-3.5" strokeWidth={2.5} />}
-                  </span>
-                </button>
+                    <RadioMark checked={estBlanc} square={false} />
+                    <span>
+                      <span className="block text-base font-semibold text-[#123D2B]">
+                        Vote blanc
+                      </span>
+                      <span className="mt-0.5 block text-sm text-[#5B6B62]">
+                        Je participe sans choisir de candidat.
+                      </span>
+                    </span>
+                  </button>
+                </li>
               )}
+            </ul>
+          </fieldset>
+
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E3E9E5] bg-white p-4 sm:static sm:mt-8 sm:border-0 sm:p-0">
+            <div className="mx-auto flex max-w-2xl items-center justify-between gap-4">
+              <span className="text-sm text-[#5B6B62] tabular-nums sm:hidden">
+                {estBlanc
+                  ? "Vote blanc"
+                  : multiple
+                    ? `${selectedIds.length} / ${election.max_choix}`
+                    : selectedIds.length
+                      ? "1 choix"
+                      : "Aucun choix"}
+              </span>
+              <Button
+                size="lg"
+                disabled={!canProceed}
+                onClick={() => setStep("review")}
+                className="min-w-[160px]"
+              >
+                Continuer
+              </Button>
             </div>
+          </div>
+        </motion.div>
+      )}
 
-            {/* Action principale ancrée en bas sur mobile */}
-            <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[rgba(18,61,43,0.12)] bg-white/95 p-4 backdrop-blur-md sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:pt-3 sm:backdrop-blur-none">
-              <div className="mx-auto flex max-w-3xl justify-end">
-                <Button
-                  size="lg"
-                  disabled={!canProceed}
-                  onClick={() => setStep("review")}
-                  className="w-full sm:w-auto"
-                >
-                  Vérifier mon bulletin
-                  <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
-                </Button>
-              </div>
+      {(step === "review" || step === "submitting") && (
+        <motion.div key="review" {...stepMotion} className="max-w-md">
+          <h1 className="text-2xl font-bold leading-tight text-[#123D2B] sm:text-3xl">
+            Vérifiez votre choix
+          </h1>
+          <p className="mt-2 text-[15px] text-[#4A5A52]">{election.titre}</p>
+
+          {submitError && (
+            <div className="mt-5">
+              <Alert variant="error">{submitError}</Alert>
             </div>
-          </motion.div>
-        )}
+          )}
 
-        {(step === "review" || step === "submitting") && (
-          <motion.div
-            key="step-review"
-            initial={{ opacity: 0, x: 24 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -16 }}
-            transition={{ duration: 0.32, ease: EASE_OUT }}
-          >
-            <Card>
-              <CardContent className="space-y-5 p-6">
-                <div className="space-y-1">
-                  <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#145B42]">
-                    Vérification avant validation
-                  </p>
-                  <h2 className="text-lg font-bold text-[#123D2B]">
-                    Confirmez votre bulletin définitif
-                  </h2>
-                </div>
+          <div className="mt-6 border-l-[3px] border-[#145B42] py-1 pl-4">
+            {estBlanc ? (
+              <p className="text-lg font-semibold text-[#123D2B]">Vote blanc</p>
+            ) : (
+              <ul className="space-y-2">
+                {selectedCandidats.map((c) => (
+                  <li key={c.id}>
+                    <span className="block text-lg font-semibold text-[#123D2B]">
+                      {c.nom} {c.prenoms}
+                    </span>
+                    {c.poste && (
+                      <span className="block text-sm text-[#5B6B62]">{c.poste}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
-                {submitError && <Alert variant="error">{submitError}</Alert>}
+          <p className="mt-6 text-[15px] leading-relaxed text-[#4A5A52]">
+            Une fois validé, votre vote ne pourra plus être modifié. Il est
+            enregistré séparément de votre identité.
+          </p>
 
-                <div className="rounded-[12px] border border-[rgba(20,91,66,0.25)] bg-[#EAF2ED]/60 p-4">
-                  {estBlanc ? (
-                    <p className="text-base font-bold text-[#123D2B]">
-                      Bulletin blanc
-                    </p>
-                  ) : (
-                    <ul className="space-y-1.5">
-                      {selectedCandidats.map((c) => (
-                        <li
-                          key={c.id}
-                          className="text-base font-bold text-[#123D2B]"
-                        >
-                          {c.nom} {c.prenoms}
-                          {c.poste ? ` — ${c.poste}` : ""}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <p className="text-xs leading-relaxed text-[#5B6B62]">
-                  Une fois confirmé, votre vote est définitivement enregistré de
-                  manière anonyme et votre accès ne pourra plus être réutilisé.
-                </p>
-
-                <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
-                  <Button
-                    variant="outline"
-                    disabled={step === "submitting"}
-                    onClick={() => setStep("select")}
-                  >
-                    <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
-                    Modifier mon choix
-                  </Button>
-                  <Button
-                    size="lg"
-                    loading={step === "submitting"}
-                    onClick={confirmAndSubmitVote}
-                    className="min-w-[220px]"
-                  >
-                    <LockKeyhole className="h-4 w-4" strokeWidth={1.75} />
-                    Confirmer mon vote
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+          <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
+            <Button
+              variant="ghost"
+              size="lg"
+              disabled={step === "submitting"}
+              onClick={() => setStep("select")}
+            >
+              <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
+              Modifier
+            </Button>
+            <Button
+              size="lg"
+              loading={step === "submitting"}
+              onClick={confirmAndSubmitVote}
+              className="sm:min-w-[200px]"
+            >
+              {step === "submitting" ? "Enregistrement…" : "Valider mon vote"}
+            </Button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

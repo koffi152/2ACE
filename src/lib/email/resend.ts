@@ -30,6 +30,7 @@ async function sendEmailRaw(payload: {
   to: string;
   subject: string;
   html: string;
+  text?: string;
   attachments?: Array<{ filename: string; contentBase64: string }>;
 }): Promise<{ ok: boolean; error?: string }> {
   const gmailUser = process.env.GMAIL_USER?.trim();
@@ -47,10 +48,11 @@ async function sendEmailRaw(payload: {
       });
 
       await transporter.sendMail({
-        from: `2ACE <${gmailUser}>`,
+        from: `2ACE - Comité électoral <${gmailUser}>`,
         to: payload.to,
         subject: payload.subject,
         html: payload.html,
+        ...(payload.text ? { text: payload.text } : {}),
         attachments: (payload.attachments ?? []).map((att) => ({
           filename: att.filename,
           content: Buffer.from(att.contentBase64, "base64"),
@@ -91,6 +93,7 @@ async function sendEmailRaw(payload: {
         to: [payload.to],
         subject: payload.subject,
         html: payload.html,
+        ...(payload.text ? { text: payload.text } : {}),
         ...(payload.attachments && payload.attachments.length > 0
           ? {
               attachments: payload.attachments.map((att) => ({
@@ -118,64 +121,172 @@ async function sendEmailRaw(payload: {
   }
 }
 
-export async function sendVoteInvitationEmail(
-  input: VoteInvitationEmailInput,
-): Promise<{ ok: boolean; error?: string }> {
-  const clotureText = input.dateCloture
-    ? `<p style="margin:0 0 16px;color:#5B6B62;font-size:13px;">Clôture prévue le <strong>${escapeHtml(
-        new Date(input.dateCloture).toLocaleString("fr-FR"),
-      )}</strong></p>`
+const FONT_STACK =
+  "'Manrope','Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
+
+function formatDateCloture(iso: string): string {
+  const d = new Date(iso);
+  const jour = d.toLocaleDateString("fr-FR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "Africa/Abidjan",
+  });
+  const heure = d
+    .toLocaleTimeString("fr-FR", {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: "Africa/Abidjan",
+    })
+    .replace(":", " h ");
+  return `${jour} à ${heure}`;
+}
+
+function originFromUrl(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Gabarit commun : un courrier sobre du comité électoral, sans carte ni badge.
+ * Tables + styles en ligne pour rester lisible dans Gmail, Outlook et sur mobile.
+ */
+function renderLetter(opts: {
+  preheader: string;
+  logoUrl: string | null;
+  body: string;
+  footer: string;
+}): string {
+  const logo = opts.logoUrl
+    ? `<img src="${escapeHtml(opts.logoUrl)}" width="28" height="37" alt="2ACE" style="display:block;border:0;" />`
     : "";
 
-  const html = `
-<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="fr">
-  <body style="margin:0;padding:24px;background:#F4F6F4;font-family:Arial,Helvetica,sans-serif;color:#26332D;">
-    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8E4;border-top:3px solid #D5A84B;border-radius:10px;overflow:hidden;">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+  </head>
+  <body style="margin:0;padding:0;background:#FFFFFF;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(opts.preheader)}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;">
       <tr>
-        <td style="padding:24px 28px;border-bottom:1px solid #E2E8E4;">
-          <div style="font-size:16px;font-weight:700;color:#123D2B;">2ACE</div>
-          <div style="font-size:12px;color:#5B6B62;">Association des Anciens Caïmans de l'ESATIC</div>
-        </td>
-      </tr>
-      <tr>
-        <td style="padding:28px;">
-          <p style="margin:0 0 12px;font-size:14px;">Bonjour <strong>${escapeHtml(input.membreNom)}</strong>,</p>
-          <p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#26332D;">
-            Vous êtes convié(e) à participer au scrutin : <strong>${escapeHtml(input.electionTitre)}</strong>.
-          </p>
-          ${clotureText}
-          <p style="margin:24px 0;">
-            <a href="${escapeHtml(input.voteUrl)}" style="display:inline-block;padding:12px 24px;background:#145B42;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:14px;border-radius:8px;">
-              Accéder à mon bulletin de vote
-            </a>
-          </p>
-          <p style="margin:0 0 12px;font-size:12px;color:#5B6B62;line-height:1.5;">
-            Si le bouton ne s'ouvre pas, copiez ce lien dans votre navigateur :<br/>
-            <span style="word-break:break-all;color:#145B42;">${escapeHtml(input.voteUrl)}</span>
-          </p>
-          <div style="margin-top:20px;padding:12px 14px;background:#F4F6F4;border-radius:8px;font-size:12px;color:#5B6B62;line-height:1.5;">
-            <strong>Strictement personnel &amp; confidentiel</strong> (Réf. ${escapeHtml(input.codeCourt)}) :<br/>
-            Ne partagez ni ce lien ni le QR Code en pièce jointe. Ce droit est à usage unique et votre choix reste 100 % anonyme.
-          </div>
+        <td align="center" style="padding:32px 20px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;font-family:${FONT_STACK};color:#1F2A24;">
+            <tr>
+              <td style="padding-bottom:24px;border-bottom:1px solid #E3E9E5;">
+                <table role="presentation" cellpadding="0" cellspacing="0">
+                  <tr>
+                    ${logo ? `<td style="padding-right:12px;vertical-align:middle;">${logo}</td>` : ""}
+                    <td style="vertical-align:middle;font-size:13px;line-height:1.4;color:#123D2B;">
+                      <strong style="font-size:14px;">2ACE</strong><br />
+                      <span style="color:#5B6B62;">Comité électoral</span>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:28px 0 8px;font-size:15px;line-height:1.65;">
+                ${opts.body}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding-top:24px;border-top:1px solid #E3E9E5;font-size:12px;line-height:1.6;color:#7A8981;">
+                ${opts.footer}
+              </td>
+            </tr>
+          </table>
         </td>
       </tr>
     </table>
   </body>
-</html>`.trim();
+</html>`;
+}
+
+export async function sendVoteInvitationEmail(
+  input: VoteInvitationEmailInput,
+): Promise<{ ok: boolean; error?: string }> {
+  const nom = escapeHtml(input.membreNom);
+  const titre = escapeHtml(input.electionTitre);
+  const url = escapeHtml(input.voteUrl);
+  const origin = originFromUrl(input.voteUrl);
+  const cloture = input.dateCloture ? formatDateCloture(input.dateCloture) : null;
+  const aQr = Boolean(input.qrDataUrl?.startsWith("data:image/png;base64,"));
+
+  const body = `
+    <p style="margin:0 0 16px;">Bonjour ${nom},</p>
+    <p style="margin:0 0 16px;">
+      Le vote pour <strong>${titre}</strong> est ouvert${
+        cloture ? ` jusqu'au ${escapeHtml(cloture)}` : ""
+      }. Vous êtes inscrit(e) sur la liste électorale et pouvez voter dès maintenant depuis votre téléphone ou votre ordinateur.
+    </p>
+    <table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0;">
+      <tr>
+        <td style="border-radius:6px;background:#145B42;">
+          <a href="${url}" style="display:inline-block;padding:13px 26px;font-family:${FONT_STACK};font-size:15px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:6px;">Voter</a>
+        </td>
+      </tr>
+    </table>
+    <p style="margin:0 0 16px;">
+      Ce lien vous est réservé et ne fonctionne qu'une fois : merci de ne pas le transférer.${
+        aQr ? " Le QR code en pièce jointe ouvre le même bulletin." : ""
+      }
+    </p>
+    <p style="margin:0 0 24px;">
+      Votre vote reste secret : nous savons que vous avez voté, jamais pour qui.
+    </p>
+    <p style="margin:0;">
+      Le comité électoral<br />
+      <span style="color:#5B6B62;">Association des Anciens Caïmans de l'ESATIC</span>
+    </p>`;
+
+  const footer = `
+    Le bouton ne fonctionne pas ? Copiez cette adresse dans votre navigateur :<br />
+    <a href="${url}" style="color:#145B42;word-break:break-all;">${url}</a><br /><br />
+    Référence de votre accès : ${escapeHtml(input.codeCourt)}`;
+
+  const html = renderLetter({
+    preheader: cloture
+      ? `Vote ouvert jusqu'au ${cloture}.`
+      : `Le vote pour ${input.electionTitre} est ouvert.`,
+    logoUrl: origin ? `${origin}/logo-aac-esatic.png` : null,
+    body,
+    footer,
+  });
+
+  const text = [
+    `Bonjour ${input.membreNom},`,
+    "",
+    `Le vote pour « ${input.electionTitre} » est ouvert${cloture ? ` jusqu'au ${cloture}` : ""}.`,
+    "Vous pouvez voter dès maintenant en ouvrant ce lien :",
+    input.voteUrl,
+    "",
+    "Ce lien vous est réservé et ne fonctionne qu'une fois : merci de ne pas le transférer.",
+    "Votre vote reste secret : nous savons que vous avez voté, jamais pour qui.",
+    "",
+    "Le comité électoral",
+    "2ACE - Association des Anciens Caïmans de l'ESATIC",
+    "",
+    `Référence de votre accès : ${input.codeCourt}`,
+  ].join("\n");
 
   const attachments: Array<{ filename: string; contentBase64: string }> = [];
-  if (input.qrDataUrl?.startsWith("data:image/png;base64,")) {
+  if (aQr && input.qrDataUrl) {
     attachments.push({
-      filename: `QR-2ACE-${input.codeCourt}.png`,
+      filename: `2ACE-acces-vote-${input.codeCourt}.png`,
       contentBase64: input.qrDataUrl.replace("data:image/png;base64,", ""),
     });
   }
 
   return sendEmailRaw({
     to: input.to,
-    subject: `2ACE — Votre accès individuel au vote : ${input.electionTitre}`,
+    subject: `Vote ${input.electionTitre} : votre lien personnel`,
     html,
+    text,
     attachments,
   });
 }
@@ -193,38 +304,39 @@ export async function sendOtpCodeEmail(input: {
     return { ok: true };
   }
 
-  const html = `
-<!DOCTYPE html>
-<html lang="fr">
-  <body style="margin:0;padding:24px;background:#F4F6F4;font-family:Arial,Helvetica,sans-serif;color:#26332D;">
-    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8E4;border-top:3px solid #D5A84B;border-radius:10px;overflow:hidden;">
-      <tr>
-        <td style="padding:20px 24px;border-bottom:1px solid #E2E8E4;">
-          <div style="font-size:16px;font-weight:700;color:#123D2B;">2ACE</div>
-          <div style="font-size:12px;color:#5B6B62;">Association des Anciens Caïmans de l'ESATIC</div>
-        </td>
-      </tr>
-      <tr>
-        <td style="padding:24px;">
-          <p style="margin:0 0 12px;font-size:14px;">Bonjour <strong>${escapeHtml(input.membreNom)}</strong>,</p>
-          <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">
-            Voici votre code de vérification personnel pour accéder au scrutin <strong>${escapeHtml(input.electionTitre)}</strong> :
-          </p>
-          <div style="margin:20px 0;padding:16px;background:#EAF2ED;border:1px solid #c8dfd1;border-radius:8px;text-align:center;font-size:28px;font-weight:700;letter-spacing:8px;color:#123D2B;">
-            ${escapeHtml(input.code)}
-          </div>
-          <p style="margin:0;font-size:12px;color:#5B6B62;line-height:1.5;">
-            Ce code expire dans <strong>10 minutes</strong> et ne peut être utilisé qu'une seule fois. Ne le partagez avec personne.
-          </p>
-        </td>
-      </tr>
-    </table>
-  </body>
-</html>`.trim();
+  const body = `
+    <p style="margin:0 0 16px;">Bonjour ${escapeHtml(input.membreNom)},</p>
+    <p style="margin:0 0 20px;">
+      Voici votre code pour voter à <strong>${escapeHtml(input.electionTitre)}</strong> :
+    </p>
+    <p style="margin:0 0 20px;font-size:30px;font-weight:700;letter-spacing:6px;color:#123D2B;">
+      ${escapeHtml(input.code)}
+    </p>
+    <p style="margin:0 0 24px;">
+      Il reste valable 10 minutes. Si vous n'avez pas demandé ce code, ignorez simplement ce message.
+    </p>
+    <p style="margin:0;">Le comité électoral</p>`;
+
+  const html = renderLetter({
+    preheader: `Votre code : ${input.code}`,
+    logoUrl: null,
+    body,
+    footer: "Ne communiquez ce code à personne, même à un membre du bureau.",
+  });
+
+  const text = [
+    `Bonjour ${input.membreNom},`,
+    "",
+    `Voici votre code pour voter à « ${input.electionTitre} » : ${input.code}`,
+    "Il reste valable 10 minutes. Si vous n'avez pas demandé ce code, ignorez simplement ce message.",
+    "",
+    "Le comité électoral - 2ACE",
+  ].join("\n");
 
   return sendEmailRaw({
     to: input.to,
-    subject: `2ACE — Votre code de vote : ${input.code}`,
+    subject: `${input.code} est votre code de vote 2ACE`,
     html,
+    text,
   });
 }
