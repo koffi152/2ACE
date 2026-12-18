@@ -74,12 +74,6 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
-    if (election.date_ouverture && new Date(election.date_ouverture) > now) {
-      return NextResponse.json(
-        { error: "Le scrutin n'est pas encore ouvert." },
-        { status: 403 },
-      );
-    }
     if (election.date_cloture && new Date(election.date_cloture) < now) {
       return NextResponse.json(
         { error: "Le scrutin est clôturé." },
